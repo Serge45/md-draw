@@ -62,6 +62,39 @@
   cursor: crosshair;
 }
 
+#mdo-canvas-layer.mdo-draw-mode.mdo-tool-text #mdo-live-canvas {
+  cursor: text;
+}
+
+#mdo-text-input {
+  position: absolute;
+  z-index: 99998;
+  display: none;
+  min-width: 96px;
+  min-height: 28px;
+  padding: 3px 6px;
+  margin: 0;
+  border: 1.5px dashed #3b82f6;
+  border-radius: 5px;
+  background: rgba(15, 23, 42, 0.72);
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  white-space: pre;
+  font-family: var(--vscode-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+  font-weight: 600;
+  line-height: 1.3;
+  box-sizing: border-box;
+  pointer-events: auto;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+}
+
+body.vscode-light #mdo-text-input,
+body.vscode-high-contrast-light #mdo-text-input {
+  background: rgba(255, 255, 255, 0.88);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+}
+
 /* Floating Frosted-Glass Toolbar */
 #mdo-toolbar {
   position: fixed;
@@ -518,7 +551,8 @@ body.preview-container.show-sidebar-toc #mdo-popover {
 @media print {
   #mdo-toolbar,
   #mdo-toast,
-  #mdo-popover {
+  #mdo-popover,
+  #mdo-text-input {
     display: none !important;
   }
 }

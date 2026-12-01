@@ -36,11 +36,13 @@
     highlighter: [14, 22, 32],
     arrow: [2.5, 4.5, 8],
     rect: [2.5, 4.5, 8],
+    text: [14, 18, 26],
+    badge: [12, 16, 22],
     laser: [3.5, 5, 7],
     eraser: [10, 18, 30]
   };
 
-  var TOOL_IDS = ['select', 'pen', 'highlighter', 'arrow', 'rect', 'laser', 'eraser'];
+  var TOOL_IDS = ['select', 'pen', 'highlighter', 'arrow', 'rect', 'text', 'badge', 'laser', 'eraser'];
 
   var I18N = {
     en: {
@@ -60,6 +62,8 @@
         highlighter: 'Highlighter (hold Shift for straight line)',
         arrow: 'Arrow (hold Shift for 15° snap)',
         rect: 'Rectangle (hold Shift for square)',
+        text: 'Text Note (T · click to type, Enter to save, Shift+Enter new line)',
+        badge: 'Step Badge (click to stamp ①②③, Shift+click resets to ①)',
         laser: 'Laser Pointer (auto-fades in 1.5s)',
         eraser: 'Eraser (click stroke/shape to delete / drag to erase)'
       },
@@ -117,6 +121,8 @@
         highlighter: '螢光筆 (Highlighter · 按住 Shift 可拉直線)',
         arrow: '箭頭 (Arrow · 按住 Shift 鎖定 15°)',
         rect: '矩形框 (Rectangle · 按住 Shift 鎖定正方形)',
+        text: '文字標籤 (Text · T · 點擊輸入，Enter 送出，Shift+Enter 換行)',
+        badge: '步驟編號 (Badge · 點擊蓋 ①②③，按住 Shift 重設為 ①)',
         laser: '雷射筆 (Laser Pointer · 1.5秒自動漸隱)',
         eraser: '橡皮擦 (Eraser · 點擊刪整條 / 拖曳局部擦除)'
       },
@@ -251,6 +257,7 @@
   var selectEndpointPt = null;
   var copiedStrokes = [];
   var pasteCount = 0;
+  var activeTextEdit = null; // { x, y, editIndex, color, width }
 
   var cssWidth = 0;
   var cssHeight = 0;
@@ -269,6 +276,7 @@
   var canvasLayer = null;
   var staticCanvas = null;
   var liveCanvas = null;
+  var textInputEl = null;
   var staticCtx = null;
   var liveCtx = null;
 
@@ -343,6 +351,20 @@
     if (toolId === 'rect') {
       return createSvgIcon([
         { tag: 'rect', x: '4', y: '5', width: '16', height: '14', rx: '2' }
+      ]);
+    }
+    if (toolId === 'text') {
+      return createSvgIcon([
+        { d: 'M4 7V4h16v3' },
+        { d: 'M9 20h6' },
+        { d: 'M12 4v16' }
+      ]);
+    }
+    if (toolId === 'badge') {
+      return createSvgIcon([
+        { tag: 'circle', cx: '12', cy: '12', r: '9' },
+        { d: 'M10.5 9.5 12 8v8' },
+        { d: 'M10.5 16h3' }
       ]);
     }
     if (toolId === 'laser') {
@@ -555,6 +577,7 @@
       return;
     }
     if (nextMode === 'browse') {
+      commitTextEditor();
       cancelOrCommitInFlightInteraction();
       clearSelection();
       hoverPt = null;
@@ -575,6 +598,9 @@
   }
 
   function setTool(nextTool) {
+    if (nextTool !== 'text') {
+      commitTextEditor();
+    }
     if (nextTool !== 'select') {
       clearSelection();
     }
@@ -843,6 +869,72 @@
     ctx.stroke();
   }
 
+  function getNextBadgeNumber(resetToOne) {
+    if (resetToOne) {
+      return 1;
+    }
+    var maxNum = 0;
+    for (var i = 0; i < state.strokes.length; i++) {
+      var s = state.strokes[i];
+      if (s && s.kind === 'badge' && typeof s.number === 'number' && s.number > maxNum) {
+        maxNum = s.number;
+      }
+    }
+    return maxNum + 1;
+  }
+
+  function getBadgeContrastTextColor(resolvedHex) {
+    if (typeof resolvedHex === 'string') {
+      var m = resolvedHex.match(/^#([0-9a-f]{6})$/i);
+      if (m) {
+        var n = parseInt(m[1], 16);
+        var r = (n >> 16) & 255;
+        var g = (n >> 8) & 255;
+        var b = n & 255;
+        var lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        return lum > 165 ? '#1E293B' : '#FFFFFF';
+      }
+    }
+    return '#FFFFFF';
+  }
+
+  function getTextFont(fontSize) {
+    return '600 ' + fontSize + 'px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  }
+
+  function getTextMetricsBox(stroke) {
+    var fontSize = stroke.width || 18;
+    var lines = String(stroke.text || '').split('\n');
+    var lineHeight = Math.round(fontSize * 1.3);
+    var maxW = 0;
+    if (staticCtx) {
+      staticCtx.save();
+      staticCtx.font = getTextFont(fontSize);
+      for (var i = 0; i < lines.length; i++) {
+        var w = staticCtx.measureText(lines[i]).width;
+        if (w > maxW) {
+          maxW = w;
+        }
+      }
+      staticCtx.restore();
+    } else {
+      for (var j = 0; j < lines.length; j++) {
+        var approxW = lines[j].length * fontSize * 0.6;
+        if (approxW > maxW) {
+          maxW = approxW;
+        }
+      }
+    }
+    return {
+      x: stroke.x || 0,
+      y: stroke.y || 0,
+      width: Math.max(12, maxW),
+      height: Math.max(lineHeight, lines.length * lineHeight),
+      lines: lines,
+      lineHeight: lineHeight
+    };
+  }
+
   function drawCommittedStroke(ctx, stroke) {
     if (!stroke) {
       return;
@@ -857,7 +949,44 @@
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    if (kind === 'line' && stroke.start && stroke.end) {
+    if (kind === 'badge') {
+      var bx = stroke.x;
+      var by = stroke.y;
+      var br = stroke.width;
+      ctx.beginPath();
+      ctx.arc(bx, by, br, 0, Math.PI * 2);
+      ctx.fillStyle = resolved;
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = isLightSurface() ? 'rgba(255, 255, 255, 0.9)' : 'rgba(15, 23, 42, 0.85)';
+      ctx.stroke();
+
+      ctx.fillStyle = getBadgeContrastTextColor(resolved);
+      ctx.font = '700 ' + Math.round(br * 1.1) + 'px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(stroke.number || 1), bx, by + 0.5);
+    } else if (kind === 'text') {
+      var m = getTextMetricsBox(stroke);
+      if (stroke.rotation && Math.abs(stroke.rotation) > 1e-4) {
+        var tcx = m.x + m.width * 0.5;
+        var tcy = m.y + m.height * 0.5;
+        ctx.translate(tcx, tcy);
+        ctx.rotate(stroke.rotation);
+        ctx.translate(-tcx, -tcy);
+      }
+      ctx.font = getTextFont(stroke.width || 18);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.lineWidth = Math.max(2.5, (stroke.width || 18) * 0.16);
+      ctx.strokeStyle = isLightSurface() ? 'rgba(255, 255, 255, 0.84)' : 'rgba(15, 23, 42, 0.84)';
+      ctx.fillStyle = resolved;
+      for (var li = 0; li < m.lines.length; li++) {
+        var ly = m.y + li * m.lineHeight;
+        ctx.strokeText(m.lines[li], m.x, ly);
+        ctx.fillText(m.lines[li], m.x, ly);
+      }
+    } else if (kind === 'line' && stroke.start && stroke.end) {
       ctx.beginPath();
       ctx.moveTo(stroke.start.x, stroke.start.y);
       ctx.lineTo(stroke.end.x, stroke.end.y);
@@ -922,7 +1051,7 @@
   }
 
   function drawToolCursor(ctx, pt) {
-    if (!pt || state.mode !== 'draw' || state.tool === 'select') {
+    if (!pt || state.mode !== 'draw' || state.tool === 'select' || state.tool === 'text') {
       return;
     }
     var width = getActiveWidth();
@@ -933,6 +1062,25 @@
       : 'rgba(248, 250, 252, 0.85)';
 
     ctx.save();
+
+    if (state.tool === 'badge') {
+      ctx.globalAlpha = 0.72;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, width, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = contrastStroke;
+      ctx.stroke();
+
+      ctx.fillStyle = getBadgeContrastTextColor(color);
+      ctx.font = '700 ' + Math.round(width * 1.1) + 'px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(getNextBadgeNumber(false)), pt.x, pt.y + 0.5);
+      ctx.restore();
+      return;
+    }
 
     if (state.tool === 'eraser') {
       ctx.beginPath();
@@ -1147,8 +1295,12 @@
         selectMode === 'rotate' ||
         selectMode === 'endpoint') &&
       selectDidMove;
+    var editingIdx = activeTextEdit && activeTextEdit.editIndex >= 0 ? activeTextEdit.editIndex : -1;
     for (var i = 0; i < state.strokes.length; i++) {
       if (hideSelected && isIndexSelected(i)) {
+        continue;
+      }
+      if (i === editingIdx) {
         continue;
       }
       drawCommittedStroke(staticCtx, state.strokes[i]);
@@ -1366,6 +1518,34 @@
 
   function getAnyStrokeBBox(stroke) {
     var kind = stroke.kind || 'freehand';
+    if (kind === 'badge') {
+      var br = stroke.width || 16;
+      return {
+        minX: stroke.x - br,
+        minY: stroke.y - br,
+        maxX: stroke.x + br,
+        maxY: stroke.y + br
+      };
+    }
+    if (kind === 'text') {
+      var m = getTextMetricsBox(stroke);
+      if (stroke.rotation && Math.abs(stroke.rotation) > 1e-4) {
+        var tcx = m.x + m.width * 0.5;
+        var tcy = m.y + m.height * 0.5;
+        return getStrokeBBox([
+          rotatePointAround({ x: m.x, y: m.y }, tcx, tcy, stroke.rotation),
+          rotatePointAround({ x: m.x + m.width, y: m.y }, tcx, tcy, stroke.rotation),
+          rotatePointAround({ x: m.x + m.width, y: m.y + m.height }, tcx, tcy, stroke.rotation),
+          rotatePointAround({ x: m.x, y: m.y + m.height }, tcx, tcy, stroke.rotation)
+        ]);
+      }
+      return {
+        minX: m.x,
+        minY: m.y,
+        maxX: m.x + m.width,
+        maxY: m.y + m.height
+      };
+    }
     if (kind === 'freehand') {
       return getStrokeBBox(stroke.points || []);
     }
@@ -1399,7 +1579,8 @@
         id === 'mdo-canvas-layer' ||
         id === 'mdo-toolbar' ||
         id === 'mdo-toast' ||
-        id === 'mdo-popover'
+        id === 'mdo-popover' ||
+        id === 'mdo-text-input'
       ) {
         return true;
       }
@@ -1689,6 +1870,36 @@
   function cloneStrokeTranslated(stroke, dx, dy) {
     var kind = stroke.kind || 'freehand';
     var anchor = cloneAnchor(stroke.anchor);
+    if (kind === 'badge') {
+      return {
+        kind: 'badge',
+        tool: stroke.tool,
+        color: stroke.color,
+        width: stroke.width,
+        opacity: stroke.opacity,
+        x: stroke.x + dx,
+        y: stroke.y + dy,
+        number: stroke.number,
+        anchor: anchor
+      };
+    }
+    if (kind === 'text') {
+      var tOut = {
+        kind: 'text',
+        tool: stroke.tool,
+        color: stroke.color,
+        width: stroke.width,
+        opacity: stroke.opacity,
+        x: stroke.x + dx,
+        y: stroke.y + dy,
+        text: stroke.text,
+        anchor: anchor
+      };
+      if (stroke.rotation && Math.abs(stroke.rotation) > 1e-4) {
+        tOut.rotation = stroke.rotation;
+      }
+      return tOut;
+    }
     if (kind === 'freehand') {
       var pts = [];
       var srcPts = stroke.points || [];
@@ -1724,6 +1935,38 @@
   function cloneStrokeScaled(stroke, anchorX, anchorY, sx, sy) {
     var kind = stroke.kind || 'freehand';
     var anchor = cloneAnchor(stroke.anchor);
+    if (kind === 'badge') {
+      var bScale = Math.max(0.2, (sx + sy) * 0.5);
+      return {
+        kind: 'badge',
+        tool: stroke.tool,
+        color: stroke.color,
+        width: Math.max(8, Math.min(48, stroke.width * bScale)),
+        opacity: stroke.opacity,
+        x: anchorX + (stroke.x - anchorX) * sx,
+        y: anchorY + (stroke.y - anchorY) * sy,
+        number: stroke.number,
+        anchor: anchor
+      };
+    }
+    if (kind === 'text') {
+      var tScale = Math.max(0.2, (sx + sy) * 0.5);
+      var tScaled = {
+        kind: 'text',
+        tool: stroke.tool,
+        color: stroke.color,
+        width: Math.max(10, Math.min(64, stroke.width * tScale)),
+        opacity: stroke.opacity,
+        x: anchorX + (stroke.x - anchorX) * sx,
+        y: anchorY + (stroke.y - anchorY) * sy,
+        text: stroke.text,
+        anchor: anchor
+      };
+      if (stroke.rotation && Math.abs(stroke.rotation) > 1e-4) {
+        tScaled.rotation = stroke.rotation;
+      }
+      return tScaled;
+    }
     if (kind === 'freehand') {
       var pts = [];
       var srcPts = stroke.points || [];
@@ -1770,6 +2013,36 @@
     var color = nextColor || stroke.color;
     var width = nextWidth !== null && nextWidth !== undefined ? nextWidth : stroke.width;
     var anchor = cloneAnchor(stroke.anchor);
+    if (kind === 'badge') {
+      return {
+        kind: 'badge',
+        tool: stroke.tool,
+        color: color,
+        width: width,
+        opacity: stroke.opacity,
+        x: stroke.x,
+        y: stroke.y,
+        number: stroke.number,
+        anchor: anchor
+      };
+    }
+    if (kind === 'text') {
+      var tStyled = {
+        kind: 'text',
+        tool: stroke.tool,
+        color: color,
+        width: width,
+        opacity: stroke.opacity,
+        x: stroke.x,
+        y: stroke.y,
+        text: stroke.text,
+        anchor: anchor
+      };
+      if (stroke.rotation && Math.abs(stroke.rotation) > 1e-4) {
+        tStyled.rotation = stroke.rotation;
+      }
+      return tStyled;
+    }
     if (kind === 'freehand') {
       var pts = [];
       var srcPts = stroke.points || [];
@@ -1805,6 +2078,44 @@
   function cloneStrokeRotated(stroke, cx, cy, angle) {
     var kind = stroke.kind || 'freehand';
     var anchor = cloneAnchor(stroke.anchor);
+    if (kind === 'badge') {
+      var rp = rotatePointAround({ x: stroke.x, y: stroke.y }, cx, cy, angle);
+      return {
+        kind: 'badge',
+        tool: stroke.tool,
+        color: stroke.color,
+        width: stroke.width,
+        opacity: stroke.opacity,
+        x: rp.x,
+        y: rp.y,
+        number: stroke.number,
+        anchor: anchor
+      };
+    }
+    if (kind === 'text') {
+      var tm = getTextMetricsBox(stroke);
+      var tcx = tm.x + tm.width * 0.5;
+      var tcy = tm.y + tm.height * 0.5;
+      var newTCenter = rotatePointAround({ x: tcx, y: tcy }, cx, cy, angle);
+      var tdx = newTCenter.x - tcx;
+      var tdy = newTCenter.y - tcy;
+      var nextTRot = (stroke.rotation || 0) + angle;
+      var tRotOut = {
+        kind: 'text',
+        tool: stroke.tool,
+        color: stroke.color,
+        width: stroke.width,
+        opacity: stroke.opacity,
+        x: stroke.x + tdx,
+        y: stroke.y + tdy,
+        text: stroke.text,
+        anchor: anchor
+      };
+      if (Math.abs(nextTRot) > 1e-4) {
+        tRotOut.rotation = nextTRot;
+      }
+      return tRotOut;
+    }
     if (kind === 'freehand') {
       var pts = [];
       var srcPts = stroke.points || [];
@@ -2071,6 +2382,34 @@
     for (var i = state.strokes.length - 1; i >= 0; i--) {
       var stroke = state.strokes[i];
       var kind = stroke.kind || 'freehand';
+      if (kind === 'badge') {
+        if (dist(pt, { x: stroke.x, y: stroke.y }) <= (stroke.width || 16) + 4) {
+          return i;
+        }
+        continue;
+      }
+      if (kind === 'text') {
+        var tm = getTextMetricsBox(stroke);
+        var testPt = pt;
+        if (stroke.rotation && Math.abs(stroke.rotation) > 1e-4) {
+          testPt = rotatePointAround(
+            pt,
+            tm.x + tm.width * 0.5,
+            tm.y + tm.height * 0.5,
+            -stroke.rotation
+          );
+        }
+        if (
+          isPointInBBox(
+            testPt,
+            { minX: tm.x, minY: tm.y, maxX: tm.x + tm.width, maxY: tm.y + tm.height },
+            6
+          )
+        ) {
+          return i;
+        }
+        continue;
+      }
       var pad = Math.max(8, stroke.width * 0.5 + 5);
       var bbox = getAnyStrokeBBox(stroke);
       if (!isPointInBBox(pt, bbox, pad)) {
@@ -2443,6 +2782,36 @@
         continue;
       }
 
+      if (kind === 'badge') {
+        var bRad = eraserRadius + (stroke.width || 16);
+        if (distToSegmentSq({ x: stroke.x, y: stroke.y }, segStart, segEnd) <= bRad * bRad) {
+          changed = true;
+        } else {
+          nextStrokes.push(stroke);
+        }
+        continue;
+      }
+
+      if (kind === 'text') {
+        var tMinX = bbox.minX - eraserRadius;
+        var tMaxX = bbox.maxX + eraserRadius;
+        var tMinY = bbox.minY - eraserRadius;
+        var tMaxY = bbox.maxY + eraserRadius;
+        var hitText =
+          (segStart.x >= tMinX && segStart.x <= tMaxX && segStart.y >= tMinY && segStart.y <= tMaxY) ||
+          (segEnd.x >= tMinX && segEnd.x <= tMaxX && segEnd.y >= tMinY && segEnd.y <= tMaxY) ||
+          segmentsIntersect(segStart, segEnd, { x: tMinX, y: tMinY }, { x: tMaxX, y: tMinY }) ||
+          segmentsIntersect(segStart, segEnd, { x: tMaxX, y: tMinY }, { x: tMaxX, y: tMaxY }) ||
+          segmentsIntersect(segStart, segEnd, { x: tMaxX, y: tMaxY }, { x: tMinX, y: tMaxY }) ||
+          segmentsIntersect(segStart, segEnd, { x: tMinX, y: tMaxY }, { x: tMinX, y: tMinY });
+        if (hitText) {
+          changed = true;
+        } else {
+          nextStrokes.push(stroke);
+        }
+        continue;
+      }
+
       if (kind !== 'freehand') {
         var shapeSegs = getShapeSegments(stroke);
         var hitShape = false;
@@ -2530,6 +2899,27 @@
       var stroke = state.strokes[i];
       var kind = stroke.kind || 'freehand';
       var hitDist = eraserRadius + stroke.width * 0.5 + 3;
+
+      if (kind === 'badge') {
+        if (dist(pt, { x: stroke.x, y: stroke.y }) <= eraserRadius + (stroke.width || 16) + 3) {
+          var nextBadgeList = state.strokes.slice();
+          nextBadgeList.splice(i, 1);
+          state.strokes = nextBadgeList;
+          return true;
+        }
+        continue;
+      }
+
+      if (kind === 'text') {
+        var tBBox = getAnyStrokeBBox(stroke);
+        if (isPointInBBox(pt, tBBox, eraserRadius + 4)) {
+          var nextTextList = state.strokes.slice();
+          nextTextList.splice(i, 1);
+          state.strokes = nextTextList;
+          return true;
+        }
+        continue;
+      }
 
       if (kind !== 'freehand') {
         var shapeSegs = getShapeSegments(stroke);
@@ -2654,7 +3044,133 @@
     return normalized;
   }
 
+  function autoSizeTextEditor() {
+    if (!textInputEl) {
+      return;
+    }
+    var val = String(textInputEl.value || '');
+    var lines = val.split('\n');
+    var longest = 6;
+    for (var i = 0; i < lines.length; i++) {
+      if (lines[i].length > longest) {
+        longest = lines[i].length;
+      }
+    }
+    textInputEl.style.width = 'auto';
+    textInputEl.style.height = 'auto';
+    var fontSize = activeTextEdit ? activeTextEdit.width : 18;
+    var minW = Math.max(96, Math.ceil(longest * fontSize * 0.65) + 22);
+    textInputEl.style.width = Math.max(minW, textInputEl.scrollWidth + 8) + 'px';
+    textInputEl.style.height = Math.max(Math.round(fontSize * 1.5) + 6, textInputEl.scrollHeight + 2) + 'px';
+  }
+
+  function openTextEditor(x, y, editIndex) {
+    if (!textInputEl) {
+      return;
+    }
+    if (activeTextEdit) {
+      commitTextEditor();
+    }
+    var existing = editIndex >= 0 && state.strokes[editIndex] ? state.strokes[editIndex] : null;
+    var color = existing ? existing.color : getActiveColor();
+    var width = existing ? existing.width : getActiveWidth();
+    var initialText = existing ? String(existing.text || '') : '';
+    var posX = existing ? existing.x : x;
+    var posY = existing ? existing.y : y;
+
+    activeTextEdit = {
+      x: posX,
+      y: posY,
+      editIndex: existing ? editIndex : -1,
+      color: color,
+      width: width
+    };
+
+    textInputEl.value = initialText;
+    textInputEl.style.left = Math.max(4, posX) + 'px';
+    textInputEl.style.top = Math.max(4, posY) + 'px';
+    textInputEl.style.fontSize = width + 'px';
+    textInputEl.style.color = resolveColor(color);
+    textInputEl.style.display = 'block';
+    autoSizeTextEditor();
+    if (existing) {
+      renderStaticCanvas();
+      renderLiveCanvas();
+    }
+    setTimeout(function () {
+      if (textInputEl && activeTextEdit) {
+        textInputEl.focus();
+        var len = textInputEl.value.length;
+        textInputEl.setSelectionRange(len, len);
+      }
+    }, 0);
+  }
+
+  function commitTextEditor() {
+    if (!activeTextEdit || !textInputEl) {
+      return;
+    }
+    var edit = activeTextEdit;
+    var raw = String(textInputEl.value || '').replace(/\s+$/, '');
+    activeTextEdit = null;
+    textInputEl.style.display = 'none';
+    textInputEl.value = '';
+
+    if (raw.trim().length > 0) {
+      pushUndoSnapshot(state.strokes.slice());
+      if (edit.editIndex >= 0 && state.strokes[edit.editIndex]) {
+        var orig = state.strokes[edit.editIndex];
+        var updated = {
+          kind: 'text',
+          tool: 'text',
+          color: orig.color,
+          width: orig.width,
+          opacity: orig.opacity,
+          x: orig.x,
+          y: orig.y,
+          text: raw
+        };
+        if (orig.rotation && Math.abs(orig.rotation) > 1e-4) {
+          updated.rotation = orig.rotation;
+        }
+        updated.anchor = computeAnchorForStroke(updated);
+        var nextList = state.strokes.slice();
+        nextList[edit.editIndex] = updated;
+        state.strokes = nextList;
+      } else {
+        var created = {
+          kind: 'text',
+          tool: 'text',
+          color: edit.color,
+          width: edit.width,
+          opacity: 1.0,
+          x: edit.x,
+          y: edit.y,
+          text: raw
+        };
+        created.anchor = computeAnchorForStroke(created);
+        state.strokes = state.strokes.concat([created]);
+      }
+      scheduleSaveStrokes();
+    }
+    renderStaticCanvas();
+    renderLiveCanvas();
+    updateUI();
+  }
+
+  function cancelTextEditor() {
+    if (!activeTextEdit || !textInputEl) {
+      return;
+    }
+    activeTextEdit = null;
+    textInputEl.style.display = 'none';
+    textInputEl.value = '';
+    renderStaticCanvas();
+    renderLiveCanvas();
+  }
+
   function cancelOrCommitInFlightInteraction() {
+    commitTextEditor();
     if (selectMode === 'drag') {
       if (
         selectDidMove &&
@@ -2895,6 +3411,52 @@
       }
       updateSelectCursorClass(pt);
       renderLiveCanvas();
+      return;
+    }
+
+    if (state.tool === 'text') {
+      if (liveCanvas.releasePointerCapture) {
+        try {
+          if (liveCanvas.hasPointerCapture && liveCanvas.hasPointerCapture(e.pointerId)) {
+            liveCanvas.releasePointerCapture(e.pointerId);
+          }
+        } catch (_err) {}
+      }
+      activePointerId = null;
+      if (activeTextEdit) {
+        commitTextEditor();
+      } else {
+        openTextEditor(pt.x, pt.y, -1);
+      }
+      return;
+    }
+
+    if (state.tool === 'badge') {
+      if (liveCanvas.releasePointerCapture) {
+        try {
+          if (liveCanvas.hasPointerCapture && liveCanvas.hasPointerCapture(e.pointerId)) {
+            liveCanvas.releasePointerCapture(e.pointerId);
+          }
+        } catch (_err) {}
+      }
+      activePointerId = null;
+      var badgeStroke = {
+        kind: 'badge',
+        tool: 'badge',
+        color: getActiveColor(),
+        width: getActiveWidth(),
+        opacity: 1.0,
+        x: pt.x,
+        y: pt.y,
+        number: getNextBadgeNumber(Boolean(e.shiftKey))
+      };
+      badgeStroke.anchor = computeAnchorForStroke(badgeStroke);
+      pushUndoSnapshot(state.strokes.slice());
+      state.strokes = state.strokes.concat([badgeStroke]);
+      renderStaticCanvas();
+      renderLiveCanvas();
+      updateUI();
+      scheduleSaveStrokes();
       return;
     }
 
@@ -3549,7 +4111,42 @@
       if (!s) continue;
       var kind = s.kind || 'freehand';
       var anchor = compactAnchor(s.anchor);
-      if (kind === 'line' || kind === 'arrow' || kind === 'rect') {
+      if (kind === 'badge') {
+        if (typeof s.x !== 'number' || typeof s.y !== 'number') continue;
+        var badgeItem = {
+          kind: 'badge',
+          tool: s.tool,
+          color: s.color,
+          width: round1(s.width),
+          opacity: round1(s.opacity * 100) / 100,
+          x: round1(s.x),
+          y: round1(s.y),
+          number: s.number || 1
+        };
+        if (anchor) {
+          badgeItem.anchor = anchor;
+        }
+        out.push(badgeItem);
+      } else if (kind === 'text') {
+        if (typeof s.x !== 'number' || typeof s.y !== 'number' || !s.text) continue;
+        var textItem = {
+          kind: 'text',
+          tool: s.tool,
+          color: s.color,
+          width: round1(s.width),
+          opacity: round1(s.opacity * 100) / 100,
+          x: round1(s.x),
+          y: round1(s.y),
+          text: String(s.text)
+        };
+        if (typeof s.rotation === 'number' && Math.abs(s.rotation) > 1e-4) {
+          textItem.rotation = Math.round(s.rotation * 1000) / 1000;
+        }
+        if (anchor) {
+          textItem.anchor = anchor;
+        }
+        out.push(textItem);
+      } else if (kind === 'line' || kind === 'arrow' || kind === 'rect') {
         if (!s.start || !s.end) continue;
         var shapeItem = {
           kind: kind,
@@ -3630,16 +4227,31 @@
       var s = list[i];
       if (!s || typeof s !== 'object') continue;
       var kind = s.kind || 'freehand';
-      if (kind !== 'freehand' && kind !== 'line' && kind !== 'arrow' && kind !== 'rect') continue;
+      if (kind !== 'freehand' && kind !== 'line' && kind !== 'arrow' && kind !== 'rect' && kind !== 'text' && kind !== 'badge') continue;
       var tool = s.tool;
-      if (tool !== 'pen' && tool !== 'highlighter' && tool !== 'arrow' && tool !== 'rect') continue;
+      if (tool !== 'pen' && tool !== 'highlighter' && tool !== 'arrow' && tool !== 'rect' && tool !== 'text' && tool !== 'badge') continue;
       var color = s.color;
       if (typeof color !== 'string' || (color !== 'adaptive' && !/^#[0-9a-f]{3,8}$/i.test(color))) continue;
       if (typeof s.width !== 'number' || !isFinite(s.width) || s.width <= 0 || s.width > 64) continue;
       var opacity = typeof s.opacity === 'number' && isFinite(s.opacity) ? Math.max(0.05, Math.min(1, s.opacity)) : 1;
       var anchor = sanitizeAnchor(s.anchor);
 
-      if (kind === 'freehand') {
+      if (kind === 'badge') {
+        if (typeof s.x !== 'number' || !isFinite(s.x) || typeof s.y !== 'number' || !isFinite(s.y)) continue;
+        var num = typeof s.number === 'number' && isFinite(s.number) ? Math.max(1, Math.min(999, Math.floor(s.number))) : 1;
+        var badgeObj = { kind: 'badge', tool: 'badge', color: color, width: s.width, opacity: opacity, x: s.x, y: s.y, number: num };
+        if (anchor) badgeObj.anchor = anchor;
+        valid.push(badgeObj);
+      } else if (kind === 'text') {
+        if (typeof s.x !== 'number' || !isFinite(s.x) || typeof s.y !== 'number' || !isFinite(s.y)) continue;
+        if (typeof s.text !== 'string' || !s.text.trim()) continue;
+        var textObj = { kind: 'text', tool: 'text', color: color, width: s.width, opacity: opacity, x: s.x, y: s.y, text: s.text.slice(0, 2000) };
+        if (typeof s.rotation === 'number' && isFinite(s.rotation) && Math.abs(s.rotation) > 1e-4) {
+          textObj.rotation = s.rotation;
+        }
+        if (anchor) textObj.anchor = anchor;
+        valid.push(textObj);
+      } else if (kind === 'freehand') {
         if (!Array.isArray(s.points) || s.points.length === 0) continue;
         var pts = [];
         var ptLimit = Math.min(s.points.length, 20000);
@@ -4687,6 +5299,7 @@
     var isDraw = state.mode === 'draw';
     canvasLayer.classList.toggle('mdo-draw-mode', isDraw);
     canvasLayer.classList.toggle('mdo-tool-select', state.tool === 'select');
+    canvasLayer.classList.toggle('mdo-tool-text', state.tool === 'text');
     if (!isDraw || state.tool !== 'select') {
       canvasLayer.classList.remove('mdo-select-move');
       canvasLayer.classList.remove('mdo-select-dragging');
@@ -4795,10 +5408,44 @@
     liveCanvas.id = 'mdo-live-canvas';
     liveCtx = liveCanvas.getContext('2d');
 
+    textInputEl = document.createElement('textarea');
+    textInputEl.id = 'mdo-text-input';
+    textInputEl.rows = 1;
+    textInputEl.setAttribute('spellcheck', 'false');
+    textInputEl.addEventListener('input', autoSizeTextEditor);
+    textInputEl.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        commitTextEditor();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        cancelTextEditor();
+      }
+    });
+    textInputEl.addEventListener('blur', function () {
+      if (activeTextEdit) {
+        commitTextEditor();
+      }
+    });
+
     canvasLayer.appendChild(staticCanvas);
     canvasLayer.appendChild(liveCanvas);
+    canvasLayer.appendChild(textInputEl);
 
     liveCanvas.addEventListener('pointerdown', handlePointerDown);
+    liveCanvas.addEventListener('dblclick', function (e) {
+      if (state.mode !== 'draw' || state.tool !== 'select') {
+        return;
+      }
+      var pt = getCanvasPoint(e);
+      var hitIdx = hitTestStrokeAtPoint(pt);
+      if (hitIdx !== -1 && state.strokes[hitIdx] && state.strokes[hitIdx].kind === 'text') {
+        clearSelection();
+        openTextEditor(state.strokes[hitIdx].x, state.strokes[hitIdx].y, hitIdx);
+      }
+    });
     liveCanvas.addEventListener('pointermove', handlePointerMove);
     liveCanvas.addEventListener('pointerup', function (e) {
       finishPointerInteraction(e, false);
@@ -5115,6 +5762,12 @@
         e.preventDefault();
         e.stopPropagation();
         setTool('select');
+        return;
+      }
+      if (state.mode === 'draw' && keyLower === 't') {
+        e.preventDefault();
+        e.stopPropagation();
+        setTool('text');
         return;
       }
       if (state.mode === 'draw' && state.tool === 'select' && selectedIndices.length > 0) {
