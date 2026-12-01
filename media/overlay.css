@@ -22,6 +22,14 @@
   touch-action: auto;
 }
 
+#mdo-static-canvas {
+  transition: opacity 0.14s ease;
+}
+
+#mdo-canvas-layer.mdo-annotations-hidden #mdo-static-canvas {
+  opacity: 0;
+}
+
 #mdo-canvas-layer.mdo-draw-mode #mdo-live-canvas {
   pointer-events: auto;
   touch-action: none;

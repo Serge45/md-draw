@@ -82,6 +82,10 @@
       redoAria: 'Redo',
       clearTitle: 'Clear all strokes',
       clearAria: 'Clear all strokes',
+      hideAnnotationsTitle: 'Hide annotations (Alt+H)',
+      showAnnotationsTitle: 'Show hidden annotations (Alt+H)',
+      toastAnnotationsHidden: 'Annotations hidden (press Alt+H to show)',
+      toastAnnotationsShown: 'Annotations visible',
       exportTitle: 'Export annotated PNG screenshot & copy to clipboard',
       exportAria: 'Export PNG screenshot',
       moreTitle: 'Storage & annotation file options',
@@ -141,6 +145,10 @@
       redoAria: '重做',
       clearTitle: '一鍵清空所有筆跡',
       clearAria: '清空所有筆跡',
+      hideAnnotationsTitle: '暫時隱藏標註 (Alt+H)',
+      showAnnotationsTitle: '顯示已隱藏的標註 (Alt+H)',
+      toastAnnotationsHidden: '已暫時隱藏標註 (按 Alt+H 顯示)',
+      toastAnnotationsShown: '已顯示標註',
       exportTitle: '匯出標註截圖 PNG（同時嘗試複製進剪貼簿）',
       exportAria: '匯出標註截圖',
       moreTitle: '筆跡記憶與 .mdo.json 匯出/匯入',
@@ -217,7 +225,8 @@
     collapsed: false,
     autoSave: loadAutoSavePref(),
     popoverOpen: false,
-    isExporting: false
+    isExporting: false,
+    annotationsHidden: false
   };
 
   function msg() {
@@ -294,6 +303,7 @@
   var undoBtn = null;
   var redoBtn = null;
   var clearBtn = null;
+  var visibilityBtn = null;
   var exportBtn = null;
   var langBtn = null;
   var moreBtn = null;
@@ -405,6 +415,20 @@
         { d: 'M3 6h18' },
         { d: 'M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6' },
         { d: 'M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2' }
+      ]);
+    }
+    if (action === 'eye') {
+      return createSvgIcon([
+        { d: 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z' },
+        { tag: 'circle', cx: '12', cy: '12', r: '3' }
+      ]);
+    }
+    if (action === 'eye-off') {
+      return createSvgIcon([
+        { d: 'M9.88 9.88a3 3 0 1 0 4.24 4.24' },
+        { d: 'M10.73 5.08A10.43 10.43 0 0 1 12 5c6.4 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68' },
+        { d: 'M6.61 6.61A13.526 13.526 0 0 0 2 12s3.6 7 10 7a9.74 9.74 0 0 0 5.39-1.61' },
+        { d: 'M2 2l20 20' }
       ]);
     }
     if (action === 'export') {
@@ -564,6 +588,7 @@
     }
     pushUndoSnapshot(state.strokes.slice());
     state.strokes = [];
+    state.annotationsHidden = false;
     clearSelection();
     renderStaticCanvas();
     renderLiveCanvas();
@@ -683,6 +708,20 @@
     }
     updateUI();
     renderLiveCanvas();
+  }
+
+  function toggleAnnotationsHidden(withToast) {
+    state.annotationsHidden = !state.annotationsHidden;
+    if (state.annotationsHidden) {
+      commitTextEditor();
+      cancelOrCommitInFlightInteraction();
+      clearSelection();
+      renderLiveCanvas();
+    }
+    updateUI();
+    if (withToast) {
+      showToast(state.annotationsHidden ? msg().toastAnnotationsHidden : msg().toastAnnotationsShown);
+    }
   }
 
   function closePopover() {
@@ -3312,6 +3351,11 @@
       hoverPt = null;
     }
 
+    if (state.annotationsHidden && state.tool !== 'laser') {
+      state.annotationsHidden = false;
+      updateUI();
+    }
+
     if (state.tool === 'select') {
       var hitEp = !e.shiftKey ? hitTestEndpointHandle(pt) : null;
       if (hitEp) {
@@ -4410,6 +4454,7 @@
     currentDocKey = computeDocKey(nextRawId);
     state.undoStack = [];
     state.redoStack = [];
+    state.annotationsHidden = false;
     state.strokes = state.autoSave ? loadDocStrokesForKey(currentDocKey) : [];
     clearSelection();
     reconcileStrokesToAnchors();
@@ -4970,8 +5015,10 @@
   function drawAnnotationsOnExportContext(ctx, offsetX, offsetY) {
     ctx.save();
     ctx.translate(offsetX, offsetY);
-    for (var i = 0; i < state.strokes.length; i++) {
-      drawCommittedStroke(ctx, state.strokes[i]);
+    if (!state.annotationsHidden) {
+      for (var i = 0; i < state.strokes.length; i++) {
+        drawCommittedStroke(ctx, state.strokes[i]);
+      }
     }
     var now = performance.now();
     for (var j = 0; j < state.laserStrokes.length; j++) {
@@ -5300,6 +5347,7 @@
     canvasLayer.classList.toggle('mdo-draw-mode', isDraw);
     canvasLayer.classList.toggle('mdo-tool-select', state.tool === 'select');
     canvasLayer.classList.toggle('mdo-tool-text', state.tool === 'text');
+    canvasLayer.classList.toggle('mdo-annotations-hidden', state.annotationsHidden);
     if (!isDraw || state.tool !== 'select') {
       canvasLayer.classList.remove('mdo-select-move');
       canvasLayer.classList.remove('mdo-select-dragging');
@@ -5374,6 +5422,18 @@
     }
     if (clearBtn) {
       clearBtn.disabled = state.strokes.length === 0;
+    }
+    if (visibilityBtn) {
+      visibilityBtn.disabled = state.strokes.length === 0 && !state.annotationsHidden;
+      visibilityBtn.classList.toggle('mdo-active', state.annotationsHidden);
+      visibilityBtn.setAttribute('aria-pressed', String(state.annotationsHidden));
+      var visTitle = state.annotationsHidden ? t.showAnnotationsTitle : t.hideAnnotationsTitle;
+      visibilityBtn.title = visTitle;
+      visibilityBtn.setAttribute('aria-label', visTitle);
+      while (visibilityBtn.firstChild) {
+        visibilityBtn.removeChild(visibilityBtn.firstChild);
+      }
+      visibilityBtn.appendChild(getActionIcon(state.annotationsHidden ? 'eye-off' : 'eye'));
     }
     if (exportBtn) {
       exportBtn.disabled = state.isExporting;
@@ -5573,6 +5633,14 @@
     clearBtn.appendChild(getActionIcon('clear'));
     clearBtn.addEventListener('click', clearAll);
 
+    visibilityBtn = document.createElement('button');
+    visibilityBtn.type = 'button';
+    visibilityBtn.className = 'mdo-icon-btn';
+    visibilityBtn.appendChild(getActionIcon('eye'));
+    visibilityBtn.addEventListener('click', function () {
+      toggleAnnotationsHidden(false);
+    });
+
     exportBtn = document.createElement('button');
     exportBtn.type = 'button';
     exportBtn.className = 'mdo-icon-btn';
@@ -5594,6 +5662,7 @@
     actionGroup.appendChild(undoBtn);
     actionGroup.appendChild(redoBtn);
     actionGroup.appendChild(clearBtn);
+    actionGroup.appendChild(visibilityBtn);
     actionGroup.appendChild(exportBtn);
     actionGroup.appendChild(langBtn);
     actionGroup.appendChild(moreBtn);
@@ -5726,6 +5795,19 @@
       return;
     }
 
+    // Alt + H: Toggle Hide / Show Annotations
+    if (
+      e.altKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      (e.code === 'KeyH' || (e.key && e.key.toLowerCase() === 'h'))
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
+      toggleAnnotationsHidden(true);
+      return;
+    }
+
     // Escape: Close Popover, Clear Selection, or Return to Browse Mode
     if (e.key === 'Escape') {
       if (state.popoverOpen) {
@@ -5758,6 +5840,15 @@
     var mod = e.ctrlKey || e.metaKey;
 
     if (!mod && !e.altKey) {
+      if (state.mode === 'draw' && !e.shiftKey && e.key >= '1' && e.key <= '9') {
+        var toolIdx = Number(e.key) - 1;
+        if (TOOL_IDS[toolIdx]) {
+          e.preventDefault();
+          e.stopPropagation();
+          setTool(TOOL_IDS[toolIdx]);
+          return;
+        }
+      }
       if (state.mode === 'draw' && keyLower === 'v') {
         e.preventDefault();
         e.stopPropagation();
