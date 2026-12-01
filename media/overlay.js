@@ -243,6 +243,14 @@
   var selectResizeAnchor = null;
   var selectResizeScaleX = 1;
   var selectResizeScaleY = 1;
+  var selectDragCopy = false;
+  var selectRotateCenter = null;
+  var selectRotateStartAngle = 0;
+  var selectRotateDelta = 0;
+  var selectEndpointWhich = null; // null | 'start' | 'end'
+  var selectEndpointPt = null;
+  var copiedStrokes = [];
+  var pasteCount = 0;
 
   var cssWidth = 0;
   var cssHeight = 0;
@@ -801,6 +809,17 @@
     ];
   }
 
+  function rotatePointAround(pt, cx, cy, angle) {
+    var cos = Math.cos(angle);
+    var sin = Math.sin(angle);
+    var dx = pt.x - cx;
+    var dy = pt.y - cy;
+    return {
+      x: cx + dx * cos - dy * sin,
+      y: cy + dx * sin + dy * cos
+    };
+  }
+
   function drawRoundedRectStroke(ctx, start, end) {
     var x = Math.min(start.x, end.x);
     var y = Math.min(start.y, end.y);
@@ -857,6 +876,13 @@
         ctx.stroke();
       }
     } else if (kind === 'rect' && stroke.start && stroke.end) {
+      if (stroke.rotation && Math.abs(stroke.rotation) > 1e-4) {
+        var rcx = (stroke.start.x + stroke.end.x) * 0.5;
+        var rcy = (stroke.start.y + stroke.end.y) * 0.5;
+        ctx.translate(rcx, rcy);
+        ctx.rotate(stroke.rotation);
+        ctx.translate(-rcx, -rcy);
+      }
       drawRoundedRectStroke(ctx, stroke.start, stroke.end);
     } else if (stroke.points && stroke.points.length > 0) {
       drawSmoothPath(ctx, stroke.points, stroke.width);
@@ -1004,37 +1030,90 @@
     if (state.mode !== 'draw' || state.tool !== 'select') {
       return;
     }
-    var bbox = null;
-    if (selectMode === 'resize' && selectDidMove) {
-      bbox = getActiveResizedBBox();
-    } else {
-      var dx = selectDidMove ? selectDragDx : 0;
-      var dy = selectDidMove ? selectDragDy : 0;
-      bbox = getSelectionBBox(selectedIndices, dx, dy);
-    }
-    if (bbox) {
-      var pad = 6;
-      var x = bbox.minX - pad;
-      var y = bbox.minY - pad;
-      var w = bbox.maxX - bbox.minX + pad * 2;
-      var h = bbox.maxY - bbox.minY + pad * 2;
+
+    if (isSingleEndpointSelection()) {
+      var epStroke = state.strokes[selectedIndices[0]];
+      var epDx = selectMode === 'drag' && selectDidMove ? selectDragDx : 0;
+      var epDy = selectMode === 'drag' && selectDidMove ? selectDragDy : 0;
+      var pStart =
+        selectMode === 'endpoint' && selectDidMove && selectEndpointWhich === 'start' && selectEndpointPt
+          ? selectEndpointPt
+          : { x: epStroke.start.x + epDx, y: epStroke.start.y + epDy };
+      var pEnd =
+        selectMode === 'endpoint' && selectDidMove && selectEndpointWhich === 'end' && selectEndpointPt
+          ? selectEndpointPt
+          : { x: epStroke.end.x + epDx, y: epStroke.end.y + epDy };
+
       ctx.save();
-      ctx.fillStyle = 'rgba(59, 130, 246, 0.06)';
-      ctx.fillRect(x, y, w, h);
-      ctx.strokeStyle = '#3B82F6';
+      ctx.strokeStyle = 'rgba(59, 130, 246, 0.55)';
       ctx.lineWidth = 1.5;
-      ctx.setLineDash([5, 4]);
-      ctx.strokeRect(x, y, w, h);
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(pStart.x, pStart.y);
+      ctx.lineTo(pEnd.x, pEnd.y);
+      ctx.stroke();
       ctx.setLineDash([]);
 
-      var hs = 8;
-      var corners = getSelectionHandles(bbox);
-      ctx.fillStyle = '#FFFFFF';
-      for (var c = 0; c < corners.length; c++) {
-        ctx.fillRect(corners[c].x - hs / 2, corners[c].y - hs / 2, hs, hs);
-        ctx.strokeRect(corners[c].x - hs / 2, corners[c].y - hs / 2, hs, hs);
+      var epPts = [pStart, pEnd];
+      for (var ep = 0; ep < epPts.length; ep++) {
+        ctx.beginPath();
+        ctx.arc(epPts[ep].x, epPts[ep].y, 5, 0, Math.PI * 2);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fill();
+        ctx.lineWidth = 1.75;
+        ctx.strokeStyle = '#3B82F6';
+        ctx.stroke();
       }
       ctx.restore();
+    } else {
+      var bbox = null;
+      if (selectMode === 'rotate' && selectDidMove) {
+        bbox = getActiveRotatedBBox();
+      } else if (selectMode === 'resize' && selectDidMove) {
+        bbox = getActiveResizedBBox();
+      } else {
+        var dx = selectDidMove ? selectDragDx : 0;
+        var dy = selectDidMove ? selectDragDy : 0;
+        bbox = getSelectionBBox(selectedIndices, dx, dy);
+      }
+      if (bbox) {
+        var pad = 6;
+        var x = bbox.minX - pad;
+        var y = bbox.minY - pad;
+        var w = bbox.maxX - bbox.minX + pad * 2;
+        var h = bbox.maxY - bbox.minY + pad * 2;
+        ctx.save();
+        ctx.fillStyle = 'rgba(59, 130, 246, 0.06)';
+        ctx.fillRect(x, y, w, h);
+        ctx.strokeStyle = '#3B82F6';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([5, 4]);
+        ctx.strokeRect(x, y, w, h);
+        ctx.setLineDash([]);
+
+        var rotH = getRotationHandlePos(bbox);
+        if (rotH) {
+          ctx.beginPath();
+          ctx.moveTo(rotH.x, rotH.stemY);
+          ctx.lineTo(rotH.x, rotH.y);
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.arc(rotH.x, rotH.y, 4.5, 0, Math.PI * 2);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fill();
+          ctx.stroke();
+        }
+
+        var hs = 8;
+        var corners = getSelectionHandles(bbox);
+        ctx.fillStyle = '#FFFFFF';
+        for (var c = 0; c < corners.length; c++) {
+          ctx.fillRect(corners[c].x - hs / 2, corners[c].y - hs / 2, hs, hs);
+          ctx.strokeRect(corners[c].x - hs / 2, corners[c].y - hs / 2, hs, hs);
+        }
+        ctx.restore();
+      }
     }
 
     if (selectMode === 'marquee' && selectStartPt && selectCurrentPt) {
@@ -1061,7 +1140,13 @@
     staticCtx.clearRect(0, 0, staticCanvas.width, staticCanvas.height);
     staticCtx.restore();
 
-    var hideSelected = (selectMode === 'drag' || selectMode === 'resize') && selectDidMove;
+    var hideSelected =
+      !selectDragCopy &&
+      (selectMode === 'drag' ||
+        selectMode === 'resize' ||
+        selectMode === 'rotate' ||
+        selectMode === 'endpoint') &&
+      selectDidMove;
     for (var i = 0; i < state.strokes.length; i++) {
       if (hideSelected && isIndexSelected(i)) {
         continue;
@@ -1081,7 +1166,42 @@
     liveCtx.clearRect(0, 0, liveCanvas.width, liveCanvas.height);
     liveCtx.restore();
 
-    if (selectMode === 'resize' && selectDidMove && selectResizeAnchor && selectedIndices.length > 0) {
+    if (
+      selectMode === 'endpoint' &&
+      selectDidMove &&
+      selectEndpointWhich &&
+      selectEndpointPt &&
+      isSingleEndpointSelection()
+    ) {
+      drawCommittedStroke(
+        liveCtx,
+        cloneStrokeWithEndpoint(
+          state.strokes[selectedIndices[0]],
+          selectEndpointWhich,
+          selectEndpointPt
+        )
+      );
+    } else if (
+      selectMode === 'rotate' &&
+      selectDidMove &&
+      selectRotateCenter &&
+      selectedIndices.length > 0
+    ) {
+      for (var rt = 0; rt < selectedIndices.length; rt++) {
+        var rtIdx = selectedIndices[rt];
+        if (state.strokes[rtIdx]) {
+          drawCommittedStroke(
+            liveCtx,
+            cloneStrokeRotated(
+              state.strokes[rtIdx],
+              selectRotateCenter.x,
+              selectRotateCenter.y,
+              selectRotateDelta
+            )
+          );
+        }
+      }
+    } else if (selectMode === 'resize' && selectDidMove && selectResizeAnchor && selectedIndices.length > 0) {
       for (var r = 0; r < selectedIndices.length; r++) {
         var rIdx = selectedIndices[r];
         if (state.strokes[rIdx]) {
@@ -1180,6 +1300,14 @@
       var tr = { x: maxX, y: minY };
       var br = { x: maxX, y: maxY };
       var bl = { x: minX, y: maxY };
+      if (stroke.rotation && Math.abs(stroke.rotation) > 1e-4) {
+        var rcx = (minX + maxX) * 0.5;
+        var rcy = (minY + maxY) * 0.5;
+        tl = rotatePointAround(tl, rcx, rcy, stroke.rotation);
+        tr = rotatePointAround(tr, rcx, rcy, stroke.rotation);
+        br = rotatePointAround(br, rcx, rcy, stroke.rotation);
+        bl = rotatePointAround(bl, rcx, rcy, stroke.rotation);
+      }
       return [
         [tl, tr],
         [tr, br],
@@ -1542,11 +1670,19 @@
     selectResizeAnchor = null;
     selectResizeScaleX = 1;
     selectResizeScaleY = 1;
+    selectDragCopy = false;
+    selectRotateCenter = null;
+    selectRotateStartAngle = 0;
+    selectRotateDelta = 0;
+    selectEndpointWhich = null;
+    selectEndpointPt = null;
     if (canvasLayer) {
       canvasLayer.classList.remove('mdo-select-move');
       canvasLayer.classList.remove('mdo-select-dragging');
       canvasLayer.classList.remove('mdo-select-nwse');
       canvasLayer.classList.remove('mdo-select-nesw');
+      canvasLayer.classList.remove('mdo-select-rotate');
+      canvasLayer.classList.remove('mdo-select-endpoint');
     }
   }
 
@@ -1569,7 +1705,7 @@
         anchor: anchor
       };
     }
-    return {
+    var out = {
       kind: kind,
       tool: stroke.tool,
       color: stroke.color,
@@ -1579,6 +1715,10 @@
       end: { x: stroke.end.x + dx, y: stroke.end.y + dy },
       anchor: anchor
     };
+    if (stroke.rotation && Math.abs(stroke.rotation) > 1e-4) {
+      out.rotation = stroke.rotation;
+    }
+    return out;
   }
 
   function cloneStrokeScaled(stroke, anchorX, anchorY, sx, sy) {
@@ -1603,7 +1743,7 @@
         anchor: anchor
       };
     }
-    return {
+    var out = {
       kind: kind,
       tool: stroke.tool,
       color: stroke.color,
@@ -1619,6 +1759,10 @@
       },
       anchor: anchor
     };
+    if (stroke.rotation && Math.abs(stroke.rotation) > 1e-4) {
+      out.rotation = stroke.rotation;
+    }
+    return out;
   }
 
   function cloneStrokeStyled(stroke, nextColor, nextWidth) {
@@ -1642,7 +1786,7 @@
         anchor: anchor
       };
     }
-    return {
+    var out = {
       kind: kind,
       tool: stroke.tool,
       color: color,
@@ -1650,6 +1794,83 @@
       opacity: stroke.opacity,
       start: { x: stroke.start.x, y: stroke.start.y },
       end: { x: stroke.end.x, y: stroke.end.y },
+      anchor: anchor
+    };
+    if (stroke.rotation && Math.abs(stroke.rotation) > 1e-4) {
+      out.rotation = stroke.rotation;
+    }
+    return out;
+  }
+
+  function cloneStrokeRotated(stroke, cx, cy, angle) {
+    var kind = stroke.kind || 'freehand';
+    var anchor = cloneAnchor(stroke.anchor);
+    if (kind === 'freehand') {
+      var pts = [];
+      var srcPts = stroke.points || [];
+      for (var i = 0; i < srcPts.length; i++) {
+        pts.push(rotatePointAround(srcPts[i], cx, cy, angle));
+      }
+      return {
+        kind: 'freehand',
+        tool: stroke.tool,
+        color: stroke.color,
+        width: stroke.width,
+        opacity: stroke.opacity,
+        points: pts,
+        anchor: anchor
+      };
+    }
+    if (kind === 'rect') {
+      var rcx = (stroke.start.x + stroke.end.x) * 0.5;
+      var rcy = (stroke.start.y + stroke.end.y) * 0.5;
+      var newCenter = rotatePointAround({ x: rcx, y: rcy }, cx, cy, angle);
+      var dx = newCenter.x - rcx;
+      var dy = newCenter.y - rcy;
+      var nextRot = (stroke.rotation || 0) + angle;
+      var rectOut = {
+        kind: 'rect',
+        tool: stroke.tool,
+        color: stroke.color,
+        width: stroke.width,
+        opacity: stroke.opacity,
+        start: { x: stroke.start.x + dx, y: stroke.start.y + dy },
+        end: { x: stroke.end.x + dx, y: stroke.end.y + dy },
+        anchor: anchor
+      };
+      if (Math.abs(nextRot) > 1e-4) {
+        rectOut.rotation = nextRot;
+      }
+      return rectOut;
+    }
+    return {
+      kind: kind,
+      tool: stroke.tool,
+      color: stroke.color,
+      width: stroke.width,
+      opacity: stroke.opacity,
+      start: rotatePointAround(stroke.start, cx, cy, angle),
+      end: rotatePointAround(stroke.end, cx, cy, angle),
+      anchor: anchor
+    };
+  }
+
+  function cloneStrokeWithEndpoint(stroke, which, pt) {
+    var anchor = cloneAnchor(stroke.anchor);
+    return {
+      kind: stroke.kind,
+      tool: stroke.tool,
+      color: stroke.color,
+      width: stroke.width,
+      opacity: stroke.opacity,
+      start:
+        which === 'start'
+          ? { x: pt.x, y: pt.y }
+          : { x: stroke.start.x, y: stroke.start.y },
+      end:
+        which === 'end'
+          ? { x: pt.x, y: pt.y }
+          : { x: stroke.end.x, y: stroke.end.y },
       anchor: anchor
     };
   }
@@ -1913,6 +2134,166 @@
     return out;
   }
 
+  function isSingleEndpointSelection() {
+    if (selectedIndices.length !== 1) {
+      return false;
+    }
+    var s = state.strokes[selectedIndices[0]];
+    return Boolean(s && (s.kind === 'arrow' || s.kind === 'line') && s.start && s.end);
+  }
+
+  function hitTestEndpointHandle(pt) {
+    if (!pt || !isSingleEndpointSelection()) {
+      return null;
+    }
+    var s = state.strokes[selectedIndices[0]];
+    if (dist(pt, s.end) <= 10) {
+      return 'end';
+    }
+    if (dist(pt, s.start) <= 10) {
+      return 'start';
+    }
+    return null;
+  }
+
+  function getRotationHandlePos(bbox) {
+    if (!bbox) {
+      return null;
+    }
+    var pad = 6;
+    var cx = (bbox.minX + bbox.maxX) * 0.5;
+    var topY = bbox.minY - pad;
+    return { x: cx, y: topY - 20, stemY: topY };
+  }
+
+  function hitTestRotationHandle(pt, bbox) {
+    if (!pt || !bbox || isSingleEndpointSelection()) {
+      return false;
+    }
+    var h = getRotationHandlePos(bbox);
+    return Boolean(h && dist(pt, h) <= 9);
+  }
+
+  function applyRotationToSelection(cx, cy, angle) {
+    var blocks = collectAnchorBlocks();
+    var nextStrokes = [];
+    for (var i = 0; i < state.strokes.length; i++) {
+      if (isIndexSelected(i)) {
+        var rotated = cloneStrokeRotated(state.strokes[i], cx, cy, angle);
+        rotated.anchor = computeAnchorForStroke(rotated, blocks);
+        nextStrokes.push(rotated);
+      } else {
+        nextStrokes.push(state.strokes[i]);
+      }
+    }
+    state.strokes = nextStrokes;
+  }
+
+  function getActiveRotatedBBox() {
+    if (!selectRotateCenter || selectedIndices.length === 0) {
+      return null;
+    }
+    var minX = Infinity;
+    var minY = Infinity;
+    var maxX = -Infinity;
+    var maxY = -Infinity;
+    var found = false;
+    for (var i = 0; i < selectedIndices.length; i++) {
+      var s = state.strokes[selectedIndices[i]];
+      if (!s) {
+        continue;
+      }
+      var rotated = cloneStrokeRotated(
+        s,
+        selectRotateCenter.x,
+        selectRotateCenter.y,
+        selectRotateDelta
+      );
+      var b = getAnyStrokeBBox(rotated);
+      var pad = Math.max(4, rotated.width * 0.5);
+      if (b.minX - pad < minX) minX = b.minX - pad;
+      if (b.minY - pad < minY) minY = b.minY - pad;
+      if (b.maxX + pad > maxX) maxX = b.maxX + pad;
+      if (b.maxY + pad > maxY) maxY = b.maxY + pad;
+      found = true;
+    }
+    return found ? { minX: minX, minY: minY, maxX: maxX, maxY: maxY } : null;
+  }
+
+  function duplicateSelectedStrokes(dx, dy) {
+    if (selectedIndices.length === 0) {
+      return;
+    }
+    pushUndoSnapshot(state.strokes.slice());
+    var blocks = collectAnchorBlocks();
+    var added = [];
+    var newIndices = [];
+    var baseIdx = state.strokes.length;
+    for (var i = 0; i < selectedIndices.length; i++) {
+      var orig = state.strokes[selectedIndices[i]];
+      if (!orig) {
+        continue;
+      }
+      var copy = cloneStrokeTranslated(orig, dx, dy);
+      copy.anchor = computeAnchorForStroke(copy, blocks);
+      added.push(copy);
+      newIndices.push(baseIdx + added.length - 1);
+    }
+    if (added.length > 0) {
+      state.strokes = state.strokes.concat(added);
+      selectedIndices = newIndices;
+      renderStaticCanvas();
+      renderLiveCanvas();
+      updateUI();
+      scheduleSaveStrokes();
+    }
+  }
+
+  function copySelectedStrokes() {
+    if (selectedIndices.length === 0) {
+      return;
+    }
+    var list = [];
+    for (var i = 0; i < selectedIndices.length; i++) {
+      var orig = state.strokes[selectedIndices[i]];
+      if (orig) {
+        list.push(cloneStrokeTranslated(orig, 0, 0));
+      }
+    }
+    copiedStrokes = list;
+    pasteCount = 0;
+  }
+
+  function pasteCopiedStrokes() {
+    if (copiedStrokes.length === 0) {
+      return;
+    }
+    pasteCount += 1;
+    var offset = 16 * pasteCount;
+    pushUndoSnapshot(state.strokes.slice());
+    var blocks = collectAnchorBlocks();
+    var added = [];
+    var newIndices = [];
+    var baseIdx = state.strokes.length;
+    for (var i = 0; i < copiedStrokes.length; i++) {
+      var copy = cloneStrokeTranslated(copiedStrokes[i], offset, offset);
+      copy.anchor = computeAnchorForStroke(copy, blocks);
+      added.push(copy);
+      newIndices.push(baseIdx + added.length - 1);
+    }
+    if (added.length > 0) {
+      state.strokes = state.strokes.concat(added);
+      selectedIndices = newIndices;
+      if (state.tool !== 'select') {
+        state.tool = 'select';
+      }
+      renderStaticCanvas();
+      renderLiveCanvas();
+      updateUI();
+      scheduleSaveStrokes();
+    }
+  }
+
   function updateSelectCursorClass(pt) {
     if (!canvasLayer) {
       return;
@@ -1922,29 +2303,56 @@
       canvasLayer.classList.remove('mdo-select-dragging');
       canvasLayer.classList.remove('mdo-select-nwse');
       canvasLayer.classList.remove('mdo-select-nesw');
+      canvasLayer.classList.remove('mdo-select-rotate');
+      canvasLayer.classList.remove('mdo-select-endpoint');
+      return;
+    }
+    if (selectMode === 'endpoint') {
+      canvasLayer.classList.remove('mdo-select-move');
+      canvasLayer.classList.remove('mdo-select-dragging');
+      canvasLayer.classList.remove('mdo-select-nwse');
+      canvasLayer.classList.remove('mdo-select-nesw');
+      canvasLayer.classList.remove('mdo-select-rotate');
+      canvasLayer.classList.add('mdo-select-endpoint');
+      return;
+    }
+    if (selectMode === 'rotate' || (selectMode === 'drag' && selectDidMove)) {
+      canvasLayer.classList.add('mdo-select-dragging');
+      canvasLayer.classList.remove('mdo-select-move');
+      canvasLayer.classList.remove('mdo-select-nwse');
+      canvasLayer.classList.remove('mdo-select-nesw');
+      canvasLayer.classList.remove('mdo-select-rotate');
+      canvasLayer.classList.remove('mdo-select-endpoint');
       return;
     }
     if (selectMode === 'resize' && selectResizeHandle) {
       canvasLayer.classList.remove('mdo-select-move');
       canvasLayer.classList.remove('mdo-select-dragging');
+      canvasLayer.classList.remove('mdo-select-rotate');
+      canvasLayer.classList.remove('mdo-select-endpoint');
       var isNwse = selectResizeHandle === 'nw' || selectResizeHandle === 'se';
       canvasLayer.classList.toggle('mdo-select-nwse', isNwse);
       canvasLayer.classList.toggle('mdo-select-nesw', !isNwse);
       return;
     }
-    if (selectMode === 'drag' && selectDidMove) {
-      canvasLayer.classList.add('mdo-select-dragging');
-      canvasLayer.classList.remove('mdo-select-move');
-      canvasLayer.classList.remove('mdo-select-nwse');
-      canvasLayer.classList.remove('mdo-select-nesw');
-      return;
-    }
     canvasLayer.classList.remove('mdo-select-dragging');
     canvasLayer.classList.remove('mdo-select-nwse');
     canvasLayer.classList.remove('mdo-select-nesw');
+    canvasLayer.classList.remove('mdo-select-rotate');
+    canvasLayer.classList.remove('mdo-select-endpoint');
     if (pt) {
+      if (hitTestEndpointHandle(pt)) {
+        canvasLayer.classList.remove('mdo-select-move');
+        canvasLayer.classList.add('mdo-select-endpoint');
+        return;
+      }
       var selBBox = getSelectionBBox(selectedIndices, 0, 0);
-      var handle = hitTestSelectionHandle(pt, selBBox);
+      if (hitTestRotationHandle(pt, selBBox)) {
+        canvasLayer.classList.remove('mdo-select-move');
+        canvasLayer.classList.add('mdo-select-rotate');
+        return;
+      }
+      var handle = !isSingleEndpointSelection() ? hitTestSelectionHandle(pt, selBBox) : null;
       if (handle) {
         canvasLayer.classList.remove('mdo-select-move');
         var hoverNwse = handle === 'nw' || handle === 'se';
@@ -2252,15 +2660,20 @@
         selectDidMove &&
         (Math.abs(selectDragDx) > 0.5 || Math.abs(selectDragDy) > 0.5)
       ) {
-        pushUndoSnapshot(state.strokes.slice());
-        applyTranslationToSelection(selectDragDx, selectDragDy);
-        scheduleSaveStrokes();
+        if (selectDragCopy) {
+          duplicateSelectedStrokes(selectDragDx, selectDragDy);
+        } else {
+          pushUndoSnapshot(state.strokes.slice());
+          applyTranslationToSelection(selectDragDx, selectDragDy);
+          scheduleSaveStrokes();
+        }
       }
       selectMode = null;
       selectStartPt = null;
       selectDragDx = 0;
       selectDragDy = 0;
       selectDidMove = false;
+      selectDragCopy = false;
       renderStaticCanvas();
       renderLiveCanvas();
     } else if (selectMode === 'marquee') {
@@ -2291,6 +2704,36 @@
       selectResizeAnchor = null;
       selectResizeScaleX = 1;
       selectResizeScaleY = 1;
+      renderStaticCanvas();
+      renderLiveCanvas();
+    } else if (selectMode === 'rotate') {
+      if (selectDidMove && selectRotateCenter && Math.abs(selectRotateDelta) > 0.01) {
+        pushUndoSnapshot(state.strokes.slice());
+        applyRotationToSelection(selectRotateCenter.x, selectRotateCenter.y, selectRotateDelta);
+        scheduleSaveStrokes();
+      }
+      selectMode = null;
+      selectDidMove = false;
+      selectRotateCenter = null;
+      selectRotateStartAngle = 0;
+      selectRotateDelta = 0;
+      renderStaticCanvas();
+      renderLiveCanvas();
+    } else if (selectMode === 'endpoint') {
+      if (selectDidMove && selectEndpointWhich && selectEndpointPt && isSingleEndpointSelection()) {
+        pushUndoSnapshot(state.strokes.slice());
+        var epIdx = selectedIndices[0];
+        var epUpdated = cloneStrokeWithEndpoint(state.strokes[epIdx], selectEndpointWhich, selectEndpointPt);
+        epUpdated.anchor = computeAnchorForStroke(epUpdated);
+        var nextEpStrokes = state.strokes.slice();
+        nextEpStrokes[epIdx] = epUpdated;
+        state.strokes = nextEpStrokes;
+        scheduleSaveStrokes();
+      }
+      selectMode = null;
+      selectDidMove = false;
+      selectEndpointWhich = null;
+      selectEndpointPt = null;
       renderStaticCanvas();
       renderLiveCanvas();
     }
@@ -2354,8 +2797,33 @@
     }
 
     if (state.tool === 'select') {
+      var hitEp = !e.shiftKey ? hitTestEndpointHandle(pt) : null;
+      if (hitEp) {
+        selectMode = 'endpoint';
+        selectEndpointWhich = hitEp;
+        selectEndpointPt = pt;
+        selectDidMove = false;
+        updateSelectCursorClass(pt);
+        renderLiveCanvas();
+        return;
+      }
       var selBBox = getSelectionBBox(selectedIndices, 0, 0);
-      var hitHandle = !e.shiftKey && selBBox ? hitTestSelectionHandle(pt, selBBox) : null;
+      if (!e.shiftKey && hitTestRotationHandle(pt, selBBox)) {
+        var rotRaw = getRawSelectionBBox(selectedIndices);
+        if (rotRaw) {
+          var rCx = (rotRaw.minX + rotRaw.maxX) * 0.5;
+          var rCy = (rotRaw.minY + rotRaw.maxY) * 0.5;
+          selectMode = 'rotate';
+          selectRotateCenter = { x: rCx, y: rCy };
+          selectRotateStartAngle = Math.atan2(pt.y - rCy, pt.x - rCx);
+          selectRotateDelta = 0;
+          selectDidMove = false;
+          updateSelectCursorClass(pt);
+          renderLiveCanvas();
+          return;
+        }
+      }
+      var hitHandle = !e.shiftKey && !isSingleEndpointSelection() && selBBox ? hitTestSelectionHandle(pt, selBBox) : null;
       if (hitHandle) {
         var rawBBox = getRawSelectionBBox(selectedIndices);
         if (rawBBox) {
@@ -2381,6 +2849,7 @@
       }
       if (!e.shiftKey && selBBox && isPointInBBox(pt, selBBox, 6)) {
         selectMode = 'drag';
+        selectDragCopy = Boolean(e.altKey);
         selectStartPt = pt;
         selectDragDx = 0;
         selectDragDy = 0;
@@ -2397,6 +2866,7 @@
             } else {
               selectedIndices = mergeUniqueSorted(selectedIndices, [hitIdx]);
               selectMode = 'drag';
+              selectDragCopy = Boolean(e.altKey);
               selectStartPt = pt;
               selectDragDx = 0;
               selectDragDy = 0;
@@ -2407,6 +2877,7 @@
               selectedIndices = [hitIdx];
             }
             selectMode = 'drag';
+            selectDragCopy = Boolean(e.altKey);
             selectStartPt = pt;
             selectDragDx = 0;
             selectDragDy = 0;
@@ -2560,6 +3031,40 @@
           renderStaticCanvas();
         }
         renderLiveCanvas();
+      } else if (selectMode === 'rotate' && selectRotateCenter) {
+        var curAngle = Math.atan2(sPt.y - selectRotateCenter.y, sPt.x - selectRotateCenter.x);
+        var delta = curAngle - selectRotateStartAngle;
+        if (e.shiftKey) {
+          var rotStep = Math.PI / 12;
+          delta = Math.round(delta / rotStep) * rotStep;
+        }
+        var wasRotating = selectDidMove;
+        if (!selectDidMove && Math.abs(delta) > 0.01) {
+          selectDidMove = true;
+          updateSelectCursorClass(sPt);
+        }
+        selectRotateDelta = delta;
+        if (!wasRotating && selectDidMove) {
+          renderStaticCanvas();
+        }
+        renderLiveCanvas();
+      } else if (selectMode === 'endpoint' && selectEndpointWhich && isSingleEndpointSelection()) {
+        var epStroke = state.strokes[selectedIndices[0]];
+        var fixedPt = selectEndpointWhich === 'start' ? epStroke.end : epStroke.start;
+        var targetPt = e.shiftKey
+          ? snapStraightLine(fixedPt, sPt, epStroke.kind === 'arrow' ? 'angle15' : 'magnetic')
+          : sPt;
+        var origEp = selectEndpointWhich === 'start' ? epStroke.start : epStroke.end;
+        var wasEpMoving = selectDidMove;
+        if (!selectDidMove && dist(origEp, targetPt) >= 2) {
+          selectDidMove = true;
+          updateSelectCursorClass(sPt);
+        }
+        selectEndpointPt = targetPt;
+        if (!wasEpMoving && selectDidMove) {
+          renderStaticCanvas();
+        }
+        renderLiveCanvas();
       }
       return;
     }
@@ -2702,12 +3207,17 @@
           selectDidMove &&
           (Math.abs(selectDragDx) > 0.5 || Math.abs(selectDragDy) > 0.5)
         ) {
-          pushUndoSnapshot(state.strokes.slice());
-          applyTranslationToSelection(selectDragDx, selectDragDy);
-          scheduleSaveStrokes();
+          if (selectDragCopy) {
+            duplicateSelectedStrokes(selectDragDx, selectDragDy);
+          } else {
+            pushUndoSnapshot(state.strokes.slice());
+            applyTranslationToSelection(selectDragDx, selectDragDy);
+            scheduleSaveStrokes();
+          }
         }
         selectMode = null;
         selectDidMove = false;
+        selectDragCopy = false;
         selectDragDx = 0;
         selectDragDy = 0;
         selectStartPt = null;
@@ -2755,6 +3265,61 @@
         selectResizeAnchor = null;
         selectResizeScaleX = 1;
         selectResizeScaleY = 1;
+        activePointerId = null;
+        renderStaticCanvas();
+        renderLiveCanvas();
+        updateUI();
+        updateSelectCursorClass(hoverPt);
+        return;
+      }
+      if (selectMode === 'rotate') {
+        if (
+          !isCancel &&
+          selectDidMove &&
+          selectRotateCenter &&
+          Math.abs(selectRotateDelta) > 0.01
+        ) {
+          pushUndoSnapshot(state.strokes.slice());
+          applyRotationToSelection(selectRotateCenter.x, selectRotateCenter.y, selectRotateDelta);
+          scheduleSaveStrokes();
+        }
+        selectMode = null;
+        selectDidMove = false;
+        selectRotateCenter = null;
+        selectRotateStartAngle = 0;
+        selectRotateDelta = 0;
+        activePointerId = null;
+        renderStaticCanvas();
+        renderLiveCanvas();
+        updateUI();
+        updateSelectCursorClass(hoverPt);
+        return;
+      }
+      if (selectMode === 'endpoint') {
+        if (
+          !isCancel &&
+          selectDidMove &&
+          selectEndpointWhich &&
+          selectEndpointPt &&
+          isSingleEndpointSelection()
+        ) {
+          pushUndoSnapshot(state.strokes.slice());
+          var epIdx = selectedIndices[0];
+          var epUpdated = cloneStrokeWithEndpoint(
+            state.strokes[epIdx],
+            selectEndpointWhich,
+            selectEndpointPt
+          );
+          epUpdated.anchor = computeAnchorForStroke(epUpdated);
+          var nextEpStrokes = state.strokes.slice();
+          nextEpStrokes[epIdx] = epUpdated;
+          state.strokes = nextEpStrokes;
+          scheduleSaveStrokes();
+        }
+        selectMode = null;
+        selectDidMove = false;
+        selectEndpointWhich = null;
+        selectEndpointPt = null;
         activePointerId = null;
         renderStaticCanvas();
         renderLiveCanvas();
@@ -2995,6 +3560,9 @@
           start: { x: round1(s.start.x), y: round1(s.start.y) },
           end: { x: round1(s.end.x), y: round1(s.end.y) }
         };
+        if (kind === 'rect' && typeof s.rotation === 'number' && Math.abs(s.rotation) > 1e-4) {
+          shapeItem.rotation = Math.round(s.rotation * 1000) / 1000;
+        }
         if (anchor) {
           shapeItem.anchor = anchor;
         }
@@ -3098,6 +3666,14 @@
           start: { x: s.start.x, y: s.start.y },
           end: { x: s.end.x, y: s.end.y }
         };
+        if (
+          kind === 'rect' &&
+          typeof s.rotation === 'number' &&
+          isFinite(s.rotation) &&
+          Math.abs(s.rotation) > 1e-4
+        ) {
+          shapeObj.rotation = s.rotation;
+        }
         if (anchor) {
           shapeObj.anchor = anchor;
         }
@@ -4116,6 +4692,8 @@
       canvasLayer.classList.remove('mdo-select-dragging');
       canvasLayer.classList.remove('mdo-select-nwse');
       canvasLayer.classList.remove('mdo-select-nesw');
+      canvasLayer.classList.remove('mdo-select-rotate');
+      canvasLayer.classList.remove('mdo-select-endpoint');
     }
 
     toolbar.classList.toggle('mdo-collapsed', state.collapsed);
@@ -4591,6 +5169,27 @@
       updateSelectCursorClass(hoverPt);
       renderLiveCanvas();
       return;
+    }
+
+    if (state.mode === 'draw' && state.tool === 'select') {
+      if (keyLower === 'd' && selectedIndices.length > 0) {
+        e.preventDefault();
+        e.stopPropagation();
+        duplicateSelectedStrokes(16, 16);
+        return;
+      }
+      if (keyLower === 'c' && selectedIndices.length > 0) {
+        e.preventDefault();
+        e.stopPropagation();
+        copySelectedStrokes();
+        return;
+      }
+      if (keyLower === 'v' && copiedStrokes.length > 0) {
+        e.preventDefault();
+        e.stopPropagation();
+        pasteCopiedStrokes();
+        return;
+      }
     }
 
     if (keyLower === 'z' && !e.shiftKey) {

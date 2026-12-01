@@ -54,6 +54,14 @@
   cursor: nesw-resize;
 }
 
+#mdo-canvas-layer.mdo-draw-mode.mdo-tool-select.mdo-select-rotate #mdo-live-canvas {
+  cursor: grab;
+}
+
+#mdo-canvas-layer.mdo-draw-mode.mdo-tool-select.mdo-select-endpoint #mdo-live-canvas {
+  cursor: crosshair;
+}
+
 /* Floating Frosted-Glass Toolbar */
 #mdo-toolbar {
   position: fixed;
