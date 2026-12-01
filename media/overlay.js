@@ -912,14 +912,13 @@
     if (resetToOne) {
       return 1;
     }
-    var maxNum = 0;
-    for (var i = 0; i < state.strokes.length; i++) {
+    for (var i = state.strokes.length - 1; i >= 0; i--) {
       var s = state.strokes[i];
-      if (s && s.kind === 'badge' && typeof s.number === 'number' && s.number > maxNum) {
-        maxNum = s.number;
+      if (s && s.kind === 'badge' && typeof s.number === 'number' && s.number >= 1) {
+        return s.number + 1;
       }
     }
-    return maxNum + 1;
+    return 1;
   }
 
   function getBadgeContrastTextColor(resolvedHex) {
