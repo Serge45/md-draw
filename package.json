@@ -74,6 +74,7 @@
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
     "check:overlay": "node --check media/overlay.js",
+    "test": "node test/overlay.e2e.js",
     "package": "npx @vscode/vsce package"
   },
   "devDependencies": {

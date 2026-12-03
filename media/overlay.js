@@ -5836,12 +5836,18 @@
       return;
     }
 
-    // Escape: Close Popover, Clear Selection, or Return to Browse Mode
+    // Escape: Close Popover, Cancel Text Edit, Clear Selection, or Return to Browse Mode
     if (e.key === 'Escape') {
       if (state.popoverOpen) {
         e.preventDefault();
         e.stopPropagation();
         closePopover();
+        return;
+      }
+      if (activeTextEdit) {
+        e.preventDefault();
+        e.stopPropagation();
+        cancelTextEditor();
         return;
       }
       if (state.mode === 'draw' && state.tool === 'select' && selectedIndices.length > 0) {
