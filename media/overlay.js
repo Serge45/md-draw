@@ -938,7 +938,14 @@
   }
 
   function getTextFont(fontSize) {
-    return '600 ' + fontSize + 'px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    var family = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    if (textInputEl && typeof window.getComputedStyle === 'function') {
+      var computedFamily = window.getComputedStyle(textInputEl).fontFamily;
+      if (computedFamily) {
+        family = computedFamily;
+      }
+    }
+    return '600 ' + fontSize + 'px ' + family;
   }
 
   function getTextMetricsBox(stroke) {
@@ -1016,12 +1023,12 @@
       }
       ctx.font = getTextFont(stroke.width || 18);
       ctx.textAlign = 'left';
-      ctx.textBaseline = 'top';
+      ctx.textBaseline = 'middle';
       ctx.lineWidth = Math.max(2.5, (stroke.width || 18) * 0.16);
       ctx.strokeStyle = isLightSurface() ? 'rgba(255, 255, 255, 0.84)' : 'rgba(15, 23, 42, 0.84)';
       ctx.fillStyle = resolved;
       for (var li = 0; li < m.lines.length; li++) {
-        var ly = m.y + li * m.lineHeight;
+        var ly = m.y + li * m.lineHeight + m.lineHeight * 0.5;
         ctx.strokeText(m.lines[li], m.x, ly);
         ctx.fillText(m.lines[li], m.x, ly);
       }
@@ -3125,10 +3132,12 @@
       width: width
     };
 
+    var lineHeight = Math.round(width * 1.3);
     textInputEl.value = initialText;
-    textInputEl.style.left = Math.max(4, posX) + 'px';
-    textInputEl.style.top = Math.max(4, posY) + 'px';
+    textInputEl.style.left = Math.max(0, posX - 7) + 'px';
+    textInputEl.style.top = Math.max(0, posY - 4) + 'px';
     textInputEl.style.fontSize = width + 'px';
+    textInputEl.style.lineHeight = lineHeight + 'px';
     textInputEl.style.color = resolveColor(color);
     textInputEl.style.display = 'block';
     autoSizeTextEditor();
