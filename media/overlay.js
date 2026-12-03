@@ -244,6 +244,7 @@
   var eraseLastPt = null;
   var eraseMaxDist = 0;
   var hoverPt = null;
+  var isShiftPressed = false;
 
   var selectedIndices = [];
   var selectMode = null; // null | 'drag' | 'marquee'
@@ -1115,7 +1116,7 @@
       ctx.font = '700 ' + Math.round(width * 1.1) + 'px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(String(getNextBadgeNumber(false)), pt.x, pt.y + 0.5);
+      ctx.fillText(String(getNextBadgeNumber(isShiftPressed)), pt.x, pt.y + 0.5);
       ctx.restore();
       return;
     }
@@ -3554,6 +3555,7 @@
   }
 
   function handlePointerMove(e) {
+    isShiftPressed = Boolean(e.shiftKey);
     if (state.mode !== 'draw') {
       return;
     }
@@ -5781,6 +5783,14 @@
   }
 
   function handleKeyDown(e) {
+    var nextShift = Boolean(e.shiftKey || e.key === 'Shift');
+    if (nextShift !== isShiftPressed) {
+      isShiftPressed = nextShift;
+      if (state.mode === 'draw' && state.tool === 'badge' && hoverPt) {
+        renderLiveCanvas();
+      }
+    }
+
     // Alt + D: Toggle Browse / Draw Mode
     if (
       e.altKey &&
@@ -5950,6 +5960,16 @@
     }
   }
 
+  function handleKeyUp(e) {
+    var nextShift = e.key === 'Shift' ? false : Boolean(e.shiftKey);
+    if (nextShift !== isShiftPressed) {
+      isShiftPressed = nextShift;
+      if (state.mode === 'draw' && state.tool === 'badge' && hoverPt) {
+        renderLiveCanvas();
+      }
+    }
+  }
+
   function observeMpePreviewIfPresent() {
     if (!resizeObserver) {
       return;
@@ -6052,6 +6072,15 @@
     });
     window.addEventListener('pagehide', flushSaveStrokes);
     window.addEventListener('keydown', handleKeyDown, true);
+    window.addEventListener('keyup', handleKeyUp, true);
+    window.addEventListener('blur', function () {
+      if (isShiftPressed) {
+        isShiftPressed = false;
+        if (state.mode === 'draw' && state.tool === 'badge' && hoverPt) {
+          renderLiveCanvas();
+        }
+      }
+    });
   }
 
   function init() {
