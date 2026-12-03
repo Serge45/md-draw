@@ -5,6 +5,24 @@ All notable changes to **Markdown Draw Overlay** will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-03
+
+### Added
+- **Text Note Tool (`T`)**:
+  - Click anywhere on the preview in Draw Mode to type text notes directly with an inline floating editor (`Enter` to commit, `Shift + Enter` for new lines, `Esc` to cancel without leaving Draw Mode).
+  - Double-click existing text in Select Mode (`V`) to edit in-place, with pixel-aligned rendering, contrast halo, and full Select/Move/Resize/Rotate/Block-Anchor/Persistence support.
+- **Step Callout Badges (`①②③`)**:
+  - Click to stamp auto-incrementing numbered circular badges (`1`, `2`, `3`…) with automatic contrast text color.
+  - Holding `Shift` immediately previews `1` on the cursor, and `Shift + Click` starts a new `1 → 2 → 3` sequence from the last stamped badge.
+- **Duplicate, Copy/Paste, `Alt + Drag`, Rotation & Endpoint Handles**:
+  - Duplicate selected annotations with `Ctrl/Cmd + D`, `Ctrl/Cmd + C/V`, or `Alt + Drag`.
+  - Added top rotation handle (`Shift` for 15° snap) with persistent `rect.rotation`, plus dedicated start/end circular handles for single Arrows and Lines.
+- **Presentation Controls**:
+  - Number keys `1`–`9` for instant tool switching in Draw Mode.
+  - Toolbar Eye button and `Alt + H` shortcut to temporarily hide/show annotations (Laser Pointer still works over hidden annotations; drawing auto-unhides).
+- **Automated E2E Regression Suite & CI**:
+  - Added zero-dependency Headless Chrome E2E regression tests (`test/overlay.e2e.js`, `npm test`) and GitHub Actions CI (`.github/workflows/ci.yml`).
+
 ## [0.3.0] - 2026-11-24
 
 ### Added

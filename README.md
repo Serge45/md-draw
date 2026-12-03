@@ -29,14 +29,17 @@ Automatically adapts toolbar styling and adaptive ink contrast between Dark Mode
   - **Browse Mode (Default)**: `pointer-events: none` — select text, copy, scroll, and click links normally.
   - **Draw Mode**: Press `Alt + D` or click the toolbar toggle to start annotating; press `Esc` to return to Browse Mode while keeping strokes visible.
 - **Annotation Tools & Unified Cursors**:
-  1. **Select, Move, Resize & Restyle (`V`)**: Click or drag a marquee box to select single or multiple annotations (`Shift` to toggle/add, `Ctrl/Cmd + A` to select all), drag to move, drag the 4 corner handles to resize (`Shift` for proportional scaling), click palette colors or `S / M / L` sizes to restyle in-place, nudge with arrow keys (`Shift` for 10px), or press `Delete`/`Backspace` to remove.
+  1. **Select, Move, Resize, Rotate & Restyle (`V`)**: Click or drag a marquee box to select single or multiple annotations (`Shift` to toggle/add, `Ctrl/Cmd + A` to select all), drag to move, `Ctrl/Cmd + D`, `Ctrl/Cmd + C/V`, or `Alt + Drag` to duplicate, drag the 4 corner handles to resize (`Shift` for proportional scaling), drag the top rotation handle (`Shift` for 15° snap), drag start/end handles on single Arrows/Lines, click palette colors or `S / M / L` sizes to restyle in-place, nudge with arrow keys (`Shift` for 10px), or press `Delete`/`Backspace` to remove.
   2. **Pen**: Crisp solid freehand strokes (hold `Shift` for straight lines with magnetic horizontal/vertical snap).
   3. **Highlighter**: Semi-transparent wide marker (yellow by default) with uniform opacity (hold `Shift` for straight highlights).
   4. **Arrow**: Directional callout arrow (hold `Shift` to snap to 15° angles).
   5. **Rectangle**: Rounded outline box to frame code blocks or sections (hold `Shift` for squares).
-  6. **Laser Pointer**: Glowing beam (with selectable colors) that smoothly fades out over **1.5 seconds** after release (excluded from Undo/Redo history).
-  7. **Eraser**: Click to delete an entire stroke or shape, or drag to erase segments cleanly.
-  - All drawing tools display a live color- and size-matched canvas cursor (dot, translucent ring, crosshair + center dot, or glowing laser spot).
+  6. **Text Note (`T`)**: Click to type inline text notes directly on the preview (`Enter` to commit, `Shift + Enter` for new lines, double-click in Select mode to edit).
+  7. **Step Callout Badge**: Click to stamp auto-incrementing numbered circles (`1`, `2`, `3`…); hold `Shift` + click to reset back to `1` and start a new sequence.
+  8. **Laser Pointer**: Glowing beam (with selectable colors) that smoothly fades out over **1.5 seconds** after release (excluded from Undo/Redo history).
+  9. **Eraser**: Click to delete an entire stroke, shape, text, or badge, or drag to erase segments cleanly.
+  - All drawing tools display a live color- and size-matched canvas cursor (dot, translucent ring, crosshair + center dot, badge number preview, glowing laser spot, or eraser ring).
+- **Presentation Hide/Show Toggle (`Alt + H`)**: Temporarily hide all annotations with the toolbar Eye button or `Alt + H` to reveal clean text (Laser Pointer still works over hidden annotations).
 - **Per-Document Persistence & Portable `.mdo.json`**: Automatically saves strokes per document across edits/reloads (toggleable in `⋯`), plus one-click `.mdo.json` export & import without touching your `.md` source.
 - **One-Click Annotated PNG Export**: Click the camera button to download a timestamped PNG of the current viewport with your annotations (and copy to clipboard where supported, with automatic fallback under strict CSP).
 - **VS Code Theme-Adaptive & Bilingual UI**: Frosted-glass floating toolbar (`backdrop-filter: blur`) built on VS Code CSS variables, adaptive black/white ink based on actual preview surface luminance, and auto-detected **English / 繁體中文** UI with a 1-click `EN` / `中` toolbar toggle.
@@ -48,9 +51,13 @@ Automatically adapts toolbar styling and adaptive ink contrast between Dark Mode
 | Shortcut | Action |
 | --- | --- |
 | `Alt + D` | Toggle **Browse Mode** / **Draw Mode** |
-| `V` | Switch to **Select, Move & Resize** tool (in Draw Mode) |
-| `Esc` | Close menu, clear active selection, or return to **Browse Mode** |
-| `Shift + Drag` | Straight line (`Pen` / `Highlighter`), 15° snap (`Arrow`), Square (`Rectangle`), or Proportional Resize (`Select`) |
+| `Alt + H` | Temporarily **Hide** / **Show** annotations |
+| `1` – `9` | Switch tools in order (`Select` → `Eraser`, in Draw Mode) |
+| `V` / `T` | Switch to **Select** (`V`) or **Text Note** (`T`) tool |
+| `Esc` | Close menu, cancel text edit, clear selection, or return to **Browse Mode** |
+| `Shift + Drag` | Straight line (`Pen`/`Highlighter`), 15° snap (`Arrow`/Rotate), Square (`Rectangle`), or Proportional Resize |
+| `Shift + Click` (`Badge`) | Reset step badge counter to `1` |
+| `Alt + Drag` / `Ctrl + D` | Duplicate selected annotations (`Ctrl/Cmd + C/V` also supported) |
 | `Arrow Keys` / `Shift + Arrows` | Nudge selected annotations by `1px` / `10px` |
 | `Delete` / `Backspace` | Delete selected annotations |
 | `Ctrl + A` / `Cmd + A` | Select all annotations (in `Select` tool) |
