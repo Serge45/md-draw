@@ -3332,6 +3332,14 @@
 
     closePopover();
     e.preventDefault();
+    if (state.tool !== 'text' && typeof window.focus === 'function') {
+      try {
+        window.focus();
+      } catch (_err) {
+        // Ignore focus errors in sandboxed frames
+      }
+    }
+    isShiftPressed = Boolean(e.shiftKey);
     activePointerId = e.pointerId;
     if (liveCanvas.setPointerCapture) {
       try {
@@ -5783,7 +5791,9 @@
   }
 
   function handleKeyDown(e) {
-    var nextShift = Boolean(e.shiftKey || e.key === 'Shift');
+    var nextShift = Boolean(
+      e.shiftKey || e.key === 'Shift' || e.code === 'ShiftLeft' || e.code === 'ShiftRight'
+    );
     if (nextShift !== isShiftPressed) {
       isShiftPressed = nextShift;
       if (state.mode === 'draw' && state.tool === 'badge' && hoverPt) {
@@ -5961,7 +5971,8 @@
   }
 
   function handleKeyUp(e) {
-    var nextShift = e.key === 'Shift' ? false : Boolean(e.shiftKey);
+    var isShiftKey = e.key === 'Shift' || e.code === 'ShiftLeft' || e.code === 'ShiftRight';
+    var nextShift = isShiftKey ? false : Boolean(e.shiftKey);
     if (nextShift !== isShiftPressed) {
       isShiftPressed = nextShift;
       if (state.mode === 'draw' && state.tool === 'badge' && hoverPt) {
